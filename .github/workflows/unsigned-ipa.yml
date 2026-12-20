@@ -1,0 +1,65 @@
+name: Build unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "**.swift"
+      - "**.yml"
+      - "**.plist"
+      - "**.entitlements"
+      - ".github/workflows/unsigned-ipa.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned iOS app
+        run: |
+          xcodebuild \
+            -project TunnelVision.xcodeproj \
+            -scheme TunnelVision \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/TunnelVision.app"
+          test -d "$APP_PATH"
+          mkdir -p ipa/Payload
+          ditto "$APP_PATH" ipa/Payload/TunnelVision.app
+          cd ipa
+          /usr/bin/zip -qry TunnelVision-unsigned.ipa Payload
+          unzip -t TunnelVision-unsigned.ipa
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: TunnelVision-unsigned-IPA
+          path: ipa/TunnelVision-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
